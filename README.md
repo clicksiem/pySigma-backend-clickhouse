@@ -56,10 +56,16 @@ print(backend.convert(rule_sigma)[0])
 
 # Maintainer
 
-Created an maintaned by `souzo`
+Created and maintaned by `souzo`
 
 - [https://github.com/souzomain](https://github.com/souzomain)
 - [https://medium.com/@souzo](https://medium.com/@souzo)
+
+# Contributors
+
+* [souzomain](https://github.com/souzomain)
+* [met0n](https://github.com/met0n)
+* [pH-T](https://github.com/pH-T)
 
 # Dev
 
