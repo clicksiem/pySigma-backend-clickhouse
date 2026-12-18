@@ -208,7 +208,8 @@ class ClickhouseBackend(TextQueryBackend):
         " argMax(sigma_window_start, (sigma_metric, {timestamp})) AS first_event,"
         " argMax({timestamp}, (sigma_metric, {timestamp})) AS last_event"
         " FROM (SELECT *{aggregate}, min({timestamp}) OVER sigma_window AS sigma_window_start"
-        " FROM ({search}) AS subquery WINDOW sigma_window AS ({window})) AS windowed"
+        " FROM ({search}) AS subquery WHERE {order_key} IS NOT NULL"
+        " WINDOW sigma_window AS ({window})) AS windowed"
         "{groupby} HAVING {having}{condition}"
     )
 
@@ -321,9 +322,11 @@ class ClickhouseBackend(TextQueryBackend):
 
     full_log: Optional[str]
     timestamp_field: str = "timestamp"
-    # Sort key for correlation windows: milliseconds since the epoch as UInt64.
+    # Sort key for correlation windows: milliseconds since the epoch as UInt64. The cast
+    # returns NULL instead of throwing for a timestamp it cannot read, and the windowed
+    # query drops those rows, so one malformed row cannot fail the whole correlation query.
     correlation_order_key: ClassVar[str] = (
-        "toUInt64(toUnixTimestamp64Milli(toDateTime64({timestamp}, 3)))"
+        "toUInt64(toUnixTimestamp64Milli(accurateCastOrNull({timestamp}, 'DateTime64(3)')))"
     )
 
     # Sigma level to ClickDetect numeric risk score
@@ -398,9 +401,10 @@ class ClickhouseBackend(TextQueryBackend):
         timespan = self.convert_timespan(rule.timespan, method)
         timestamp = self.escape_and_quote_field(self.timestamp_field)
         # Window frames are ordered by milliseconds since the epoch, so sub-second order is
-        # kept. toDateTime64() accepts DateTime, DateTime64, ISO 8601 strings and Unix seconds.
+        # kept. The cast accepts DateTime, DateTime64, ISO 8601 strings and Unix seconds.
+        order_key = self.correlation_order_key.format(timestamp=timestamp)
         window = (
-            f"{partition}ORDER BY {self.correlation_order_key.format(timestamp=timestamp)} "
+            f"{partition}ORDER BY {order_key} "
             f"RANGE BETWEEN {int(timespan) * 1000} PRECEDING AND CURRENT ROW"
         )
         # An aggregate without GROUP BY always returns one row; keep it only if an event matched.
@@ -415,6 +419,7 @@ class ClickhouseBackend(TextQueryBackend):
             typing=self.convert_correlation_typing(rule),
             timespan=timespan,
             window=window,
+            order_key=order_key,
             having=having,
             timestamp=timestamp,
             aggregate=aggregate,

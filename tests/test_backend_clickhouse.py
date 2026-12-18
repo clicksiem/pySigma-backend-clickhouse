@@ -946,7 +946,7 @@ def test_correlation_tablename_via_pipeline(backendWithSetStatePipeline: Clickho
                 gte: 10
     """)
     assert backendWithSetStatePipeline.convert(rules) == [
-        "SELECT max(sigma_metric) AS event_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, count(*) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM sysmon_proc_creation WHERE EventID=1234) AS subquery WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(toDateTime64(timestamp, 3))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND event_count >= 10"
+        "SELECT max(sigma_metric) AS event_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, count(*) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM sysmon_proc_creation WHERE EventID=1234) AS subquery WHERE toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) IS NOT NULL WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND event_count >= 10"
     ]
 
 # ==================== ClickDetect Output Format ====================
@@ -1049,7 +1049,7 @@ def test_correlation_event_count_basic(backend: ClickhouseBackend):
                 gte: 10
     """)
     assert backend.convert(rules) == [
-        "SELECT max(sigma_metric) AS event_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, count(*) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(toDateTime64(timestamp, 3))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND event_count >= 10"
+        "SELECT max(sigma_metric) AS event_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, count(*) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WHERE toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) IS NOT NULL WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND event_count >= 10"
     ]
 
 
@@ -1078,7 +1078,7 @@ def test_correlation_event_count_with_groupby(backend: ClickhouseBackend):
                 gte: 5
     """)
     assert backend.convert(rules) == [
-        "SELECT SourceIP, max(sigma_metric) AS event_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, count(*) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WINDOW sigma_window AS (PARTITION BY SourceIP ORDER BY toUInt64(toUnixTimestamp64Milli(toDateTime64(timestamp, 3))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed GROUP BY SourceIP HAVING event_count >= 5"
+        "SELECT SourceIP, max(sigma_metric) AS event_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, count(*) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WHERE toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) IS NOT NULL WINDOW sigma_window AS (PARTITION BY SourceIP ORDER BY toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed GROUP BY SourceIP HAVING event_count >= 5"
     ]
 
 
@@ -1106,7 +1106,7 @@ def test_correlation_value_count(backend: ClickhouseBackend):
                 gte: 3
     """)
     assert backend.convert(rules) == [
-        "SELECT max(sigma_metric) AS value_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, uniqExact(TargetUserName) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(toDateTime64(timestamp, 3))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND value_count >= 3"
+        "SELECT max(sigma_metric) AS value_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, uniqExact(TargetUserName) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WHERE toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) IS NOT NULL WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND value_count >= 3"
     ]
 
 
@@ -1152,7 +1152,7 @@ def test_correlation_temporal(backend: ClickhouseBackend):
     assert "uniqExact(sigma_rule_id) OVER sigma_window AS sigma_metric" in q
     assert (
         "WINDOW sigma_window AS (PARTITION BY TargetUserName ORDER BY "
-        "toUInt64(toUnixTimestamp64Milli(toDateTime64(timestamp, 3))) "
+        "toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) "
         "RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)" in q
     )
     assert q.endswith(") AS windowed GROUP BY TargetUserName HAVING rule_count >= 2")
@@ -1183,7 +1183,7 @@ def test_correlation_value_sum(backend: ClickhouseBackend):
                 gte: 1000000
     """)
     assert backend.convert(rules) == [
-        "SELECT max(sigma_metric) AS value_sum, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, sum(BytesSent) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(toDateTime64(timestamp, 3))) RANGE BETWEEN 3600000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND value_sum >= 1000000"
+        "SELECT max(sigma_metric) AS value_sum, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, sum(BytesSent) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WHERE toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) IS NOT NULL WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) RANGE BETWEEN 3600000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND value_sum >= 1000000"
     ]
 
 
@@ -1211,7 +1211,7 @@ def test_correlation_value_avg(backend: ClickhouseBackend):
                 gte: 50000
     """)
     assert backend.convert(rules) == [
-        "SELECT max(sigma_metric) AS value_avg, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, avg(BytesSent) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(toDateTime64(timestamp, 3))) RANGE BETWEEN 3600000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND value_avg >= 50000"
+        "SELECT max(sigma_metric) AS value_avg, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, avg(BytesSent) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WHERE toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) IS NOT NULL WINDOW sigma_window AS (ORDER BY toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) RANGE BETWEEN 3600000 PRECEDING AND CURRENT ROW)) AS windowed HAVING count() > 0 AND value_avg >= 50000"
     ]
 
 
@@ -1277,7 +1277,7 @@ def test_correlation_custom_timestamp_field():
                 gte: 2
     """)
     result = backend.convert(rules)[0]
-    assert "toDateTime64(event_time, 3)" in result
+    assert "accurateCastOrNull(event_time, 'DateTime64(3)')" in result
     assert "argMax(event_time, (sigma_metric, event_time)) AS last_event" in result
     assert "timestamp" not in result
 
@@ -1309,7 +1309,7 @@ def test_correlation_timestamp_field_is_quoted():
                 gte: 2
     """)
     result = backend.convert(rules)[0]
-    assert "toDateTime64(`@timestamp`, 3)" in result
+    assert "accurateCastOrNull(`@timestamp`, 'DateTime64(3)')" in result
     assert "min(`@timestamp`) OVER sigma_window" in result
     assert "@timestamp" not in result.replace("`@timestamp`", "")
 
@@ -1540,7 +1540,7 @@ def test_correlation_value_count_with_groupby(backend: ClickhouseBackend):
                 gte: 3
     """)
     assert backend.convert(rules) == [
-        "SELECT SourceIP, max(sigma_metric) AS value_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, uniqExact(TargetUserName) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WINDOW sigma_window AS (PARTITION BY SourceIP ORDER BY toUInt64(toUnixTimestamp64Milli(toDateTime64(timestamp, 3))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed GROUP BY SourceIP HAVING value_count >= 3"
+        "SELECT SourceIP, max(sigma_metric) AS value_count, argMax(sigma_window_start, (sigma_metric, timestamp)) AS first_event, argMax(timestamp, (sigma_metric, timestamp)) AS last_event FROM (SELECT *, uniqExact(TargetUserName) OVER sigma_window AS sigma_metric, min(timestamp) OVER sigma_window AS sigma_window_start FROM (SELECT * FROM logs WHERE EventID=1234) AS subquery WHERE toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) IS NOT NULL WINDOW sigma_window AS (PARTITION BY SourceIP ORDER BY toUInt64(toUnixTimestamp64Milli(accurateCastOrNull(timestamp, 'DateTime64(3)'))) RANGE BETWEEN 300000 PRECEDING AND CURRENT ROW)) AS windowed GROUP BY SourceIP HAVING value_count >= 3"
     ]
 
 

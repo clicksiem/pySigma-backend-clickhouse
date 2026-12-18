@@ -173,6 +173,18 @@ def test_timestamp_column_types(ts_type):
     assert fired(s, brute_force("{gte: 10}"), "actor_user") == {"burst"}
 
 
+def test_unreadable_string_timestamps_are_skipped():
+    """A String timestamp that cannot be read as a time is skipped. It must not make the
+    query fail for every group."""
+    s = chdb_session.Session()
+    make_logs(s, "String")
+    insert(s, failures("burst", [T0 + 20 * i for i in range(12)])
+              + failures("spread", [T0 + 3600 * i for i in range(12)]))
+    s.query("INSERT INTO logs VALUES ('not a time', 'burst', 'FAILURE', '', NULL, NULL), "
+            "('', 'spread', 'FAILURE', '', NULL, NULL)")
+    assert fired(s, brute_force("{gte: 10}"), "actor_user") == {"burst"}
+
+
 @pytest.mark.parametrize("ts_type", ["DateTime64(3)", "String", "Float64"])
 def test_window_keeps_sub_second_precision(ts_type):
     """Two failures 1.5 seconds apart are not inside a 1-second timespan, even when they fall in
