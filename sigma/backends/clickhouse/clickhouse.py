@@ -195,83 +195,104 @@ class ClickhouseBackend(TextQueryBackend):
         "default": "",
     }
 
+    # Correlation queries honour the rule's timespan with a sliding window. Every matching
+    # event closes a window of `timespan` that ends at that event (window `sigma_window`, built
+    # in convert_correlation_rule_from_template), and a window function computes the metric
+    # over it as `sigma_metric`. The outer query keeps, per group-by key, the window with the
+    # largest metric (the peak window) and applies the rule's condition to that peak, so
+    # `gte: 10` means "some window held 10 or more" and `lt: 10` means "no window held 10".
+    # first_event and last_event are the first and last event of the peak window (the latest
+    # one when several windows tie).
+    windowed_correlation_query: ClassVar[str] = (
+        "SELECT {select_fields}max(sigma_metric) AS {metric},"
+        " argMax(sigma_window_start, (sigma_metric, {timestamp})) AS first_event,"
+        " argMax({timestamp}, (sigma_metric, {timestamp})) AS last_event"
+        " FROM (SELECT *{aggregate}, min({timestamp}) OVER sigma_window AS sigma_window_start"
+        " FROM ({search}) AS subquery WINDOW sigma_window AS ({window})) AS windowed"
+        "{groupby} HAVING {having}{condition}"
+    )
+
     event_count_correlation_query: ClassVar[Optional[Dict[str, str]]] = {
-        "default": "SELECT {select_fields}{aggregate} FROM ({search}) AS subquery{groupby} HAVING {condition}",
+        "default": windowed_correlation_query.replace("{metric}", "event_count"),
     }
     event_count_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
-        "default": ", count(*) AS event_count",
+        "default": ", count(*) OVER sigma_window AS sigma_metric",
     }
     event_count_condition_expression: ClassVar[Optional[Dict[str, str]]] = {
         "default": "event_count {op} {count}",
     }
 
     value_count_correlation_query: ClassVar[Optional[Dict[str, str]]] = {
-        "default": "SELECT {select_fields}{aggregate} FROM ({search}) AS subquery{groupby} HAVING {condition}",
+        "default": windowed_correlation_query.replace("{metric}", "value_count"),
     }
     value_count_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
-        "default": ", uniqExact({field}) AS value_count",
+        "default": ", uniqExact({field}) OVER sigma_window AS sigma_metric",
     }
     value_count_condition_expression: ClassVar[Optional[Dict[str, str]]] = {
         "default": "value_count {op} {count}",
     }
 
-    # toUnixTimestamp() used instead of julianday() for timespan comparison
+    # temporal: the referenced rules must all match inside one window, in any order.
     temporal_correlation_query: ClassVar[Optional[Dict[str, str]]] = {
-        "default": "SELECT {select_fields}{aggregate} FROM ({search}) AS subquery{groupby} HAVING {condition} AND toUnixTimestamp(last_event) - toUnixTimestamp(first_event) <= {timespan}",
+        "default": windowed_correlation_query.replace("{metric}", "rule_count"),
     }
     temporal_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
-        "default": ", uniqExact(sigma_rule_id) AS rule_count, min(timestamp) AS first_event, max(timestamp) AS last_event",
+        "default": ", uniqExact(sigma_rule_id) OVER sigma_window AS sigma_metric",
     }
     temporal_condition_expression: ClassVar[Optional[Dict[str, str]]] = {
         "default": "rule_count {op} {count}",
     }
 
+    # temporal_ordered: HAVING keeps groups whose first and last matching event are at most
+    # `timespan` seconds apart. It does not check the order of the rules yet.
     temporal_ordered_correlation_query: ClassVar[Optional[Dict[str, str]]] = {
-        "default": "SELECT {select_fields}{aggregate} FROM ({search}) AS subquery{groupby} HAVING {condition} AND toUnixTimestamp(last_event) - toUnixTimestamp(first_event) <= {timespan}",
+        "default": "SELECT {select_fields}arrayStringConcat(groupArray(sigma_rule_id), ',') AS rule_sequence,"
+        " uniqExact(sigma_rule_id) AS rule_count, min({timestamp}) AS first_event, max({timestamp}) AS last_event"
+        " FROM ({search}) AS subquery{groupby} HAVING {having}{condition}"
+        " AND toUnixTimestamp(last_event) - toUnixTimestamp(first_event) <= {timespan}",
     }
-    # groupArray() + arrayStringConcat() replaces GROUP_CONCAT() which ClickHouse doesn't have
     temporal_ordered_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
-        "default": ", arrayStringConcat(groupArray(sigma_rule_id), ',') AS rule_sequence, uniqExact(sigma_rule_id) AS rule_count, min(timestamp) AS first_event, max(timestamp) AS last_event",
+        "default": "",
     }
     temporal_ordered_condition_expression: ClassVar[Optional[Dict[str, str]]] = {
         "default": "rule_count {op} {count}",
     }
 
     value_sum_correlation_query: ClassVar[Optional[Dict[str, str]]] = {
-        "default": "SELECT {select_fields}{aggregate} FROM ({search}) AS subquery{groupby} HAVING {condition}",
+        "default": windowed_correlation_query.replace("{metric}", "value_sum"),
     }
     value_sum_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
-        "default": ", sum({field}) AS value_sum",
+        "default": ", sum({field}) OVER sigma_window AS sigma_metric",
     }
     value_sum_condition_expression: ClassVar[Optional[Dict[str, str]]] = {
         "default": "value_sum {op} {count}",
     }
 
     value_avg_correlation_query: ClassVar[Optional[Dict[str, str]]] = {
-        "default": "SELECT {select_fields}{aggregate} FROM ({search}) AS subquery{groupby} HAVING {condition}",
+        "default": windowed_correlation_query.replace("{metric}", "value_avg"),
     }
     value_avg_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
-        "default": ", avg({field}) AS value_avg",
+        "default": ", avg({field}) OVER sigma_window AS sigma_metric",
     }
     value_avg_condition_expression: ClassVar[Optional[Dict[str, str]]] = {
         "default": "value_avg {op} {count}",
     }
 
     value_percentile_correlation_query: ClassVar[Optional[Dict[str, str]]] = {
-        "default": "SELECT {select_fields}{aggregate} FROM ({search}) AS subquery{groupby} HAVING {condition}",
+        "default": windowed_correlation_query.replace("{metric}", "value_percentile"),
     }
     value_percentile_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
-        "default": ", quantile({percentile} / 100)({field}) AS value_percentile",
+        "default": ", quantile({percentile} / 100)({field}) OVER sigma_window AS sigma_metric",
     }
     value_percentile_condition_expression: ClassVar[Optional[Dict[str, str]]] = {
         "default": "value_percentile {op} {count}",
     }
 
     value_median_correlation_query: ClassVar[Optional[Dict[str, str]]] = {
-        "default": "SELECT {select_fields}{aggregate} FROM ({search}) AS subquery{groupby} HAVING {condition}",
+        "default": windowed_correlation_query.replace("{metric}", "value_median"),
     }
     value_median_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
-        "default": ", median({field}) AS value_median",
+        "default": ", median({field}) OVER sigma_window AS sigma_metric",
     }
     value_median_condition_expression: ClassVar[Optional[Dict[str, str]]] = {
         "default": "value_median {op} {count}",
@@ -300,6 +321,10 @@ class ClickhouseBackend(TextQueryBackend):
 
     full_log: Optional[str]
     timestamp_field: str = "timestamp"
+    # Sort key for correlation windows: milliseconds since the epoch as UInt64.
+    correlation_order_key: ClassVar[str] = (
+        "toUInt64(toUnixTimestamp64Milli(toDateTime64({timestamp}, 3)))"
+    )
 
     # Sigma level to ClickDetect numeric risk score
     _level_map: ClassVar[Dict[str, int]] = {
@@ -336,10 +361,10 @@ class ClickhouseBackend(TextQueryBackend):
         method: str,
     ) -> List[str]:
         """
-        Override to inject {select_fields} and substitute the configurable timestamp_field.
-        When GROUP BY is used, only the grouped fields are selected to avoid undefined
-        behavior in ClickHouse (unlike SELECT *, GROUP BY in ClickHouse requires selecting
-        only grouped columns or aggregate expressions).
+        Override to inject {select_fields}, {window}, {having} and {timestamp} (the quoted
+        timestamp_field). When GROUP BY is used, only the grouped fields are selected
+        (ClickHouse requires selecting only grouped columns or aggregate expressions);
+        without GROUP BY the query returns one row if any event matched, and no row otherwise.
         """
         from sigma.exceptions import SigmaConversionError
 
@@ -365,22 +390,33 @@ class ClickhouseBackend(TextQueryBackend):
         table = self._resolve_table(self.last_processing_pipeline.state)
         search = search.replace("FROM logs WHERE", f"FROM {table} WHERE")
 
-        if rule.group_by:
-            select_fields = ", ".join(
-                self.escape_and_quote_field(f) for f in rule.group_by
-            )
-        else:
-            select_fields = "*"
+        group_fields = [self.escape_and_quote_field(f) for f in rule.group_by or []]
+        select_fields = "".join(f"{f}, " for f in group_fields)
+        partition = (
+            f"PARTITION BY {', '.join(group_fields)} " if group_fields else ""
+        )
+        timespan = self.convert_timespan(rule.timespan, method)
+        timestamp = self.escape_and_quote_field(self.timestamp_field)
+        # Window frames are ordered by milliseconds since the epoch, so sub-second order is
+        # kept. toDateTime64() accepts DateTime, DateTime64, ISO 8601 strings and Unix seconds.
+        window = (
+            f"{partition}ORDER BY {self.correlation_order_key.format(timestamp=timestamp)} "
+            f"RANGE BETWEEN {int(timespan) * 1000} PRECEDING AND CURRENT ROW"
+        )
+        # An aggregate without GROUP BY always returns one row; keep it only if an event matched.
+        having = "" if group_fields else "count() > 0 AND "
 
         aggregate = self.convert_correlation_aggregation_from_template(
             rule, correlation_type, method, search
         )
-        aggregate = aggregate.replace("timestamp", self.timestamp_field)
 
         query = template[method].format(
             search=search,
             typing=self.convert_correlation_typing(rule),
-            timespan=self.convert_timespan(rule.timespan, method),
+            timespan=timespan,
+            window=window,
+            having=having,
+            timestamp=timestamp,
             aggregate=aggregate,
             condition=self.convert_correlation_condition_from_template(
                 rule.condition, rule.rules, correlation_type, method

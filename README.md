@@ -54,6 +54,14 @@ rule_sigma = SigmaCollection.from_yaml(rule)
 print(backend.convert(rule_sigma)[0])
 ```
 
+### Correlation rules
+
+Correlation queries honour the rule's `timespan` with a sliding window that ends at each matching event.
+The condition applies to each group's busiest window, so `gte: 10` fires when some window held 10 or more
+events and `lt: 10` fires when no window held 10. `first_event` and `last_event` are the first and last
+event of that window. The queries read the `timestamp` column (change it with `backend.timestamp_field`),
+which can be a `DateTime`, a `DateTime64`, an ISO 8601 string or Unix time in seconds.
+
 # Maintainer
 
 Created and maintaned by `souzo`
